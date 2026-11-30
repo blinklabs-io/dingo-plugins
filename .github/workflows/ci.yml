@@ -1,0 +1,87 @@
+name: ci
+
+# Checks every plugin as the standalone module it is published as: its import
+# boundary, the sdk release it pins, lint, tests under -race, its conformance
+# tests and a build for every platform its manifest declares. release.yml calls
+# this workflow on the tag's commit before it publishes anything.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Fixed prefix rather than github.workflow: when release.yml calls this
+  # workflow, github.workflow is the caller's name, and sharing the caller's
+  # group would make the call wait on its own caller.
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOPROXY: 'https://proxy.golang.org|direct'
+  GOWORK: 'off'
+
+jobs:
+  plugins:
+    runs-on: ubuntu-latest
+    outputs:
+      plugins: ${{ steps.list.outputs.plugins }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 https://github.com/actions/checkout/releases/tag/v7.0.1
+        with:
+          persist-credentials: false
+      - name: sdk-lockstep
+        run: scripts/check-lockstep.sh
+      - id: list
+        run: echo "plugins=$(scripts/plugins.sh --json)" >> "$GITHUB_OUTPUT"
+
+  check:
+    name: check (${{ matrix.plugin }})
+    needs: plugins
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin: ${{ fromJSON(needs.plugins.outputs.plugins) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 https://github.com/actions/checkout/releases/tag/v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0 https://github.com/actions/setup-go/releases/tag/v7.1.0
+        with:
+          go-version-file: plugins/${{ matrix.plugin }}/go.mod
+          cache-dependency-path: plugins/${{ matrix.plugin }}/go.sum
+      - name: module-boundary
+        run: scripts/check-module.sh "${{ matrix.plugin }}"
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0 https://github.com/golangci/golangci-lint-action/releases/tag/v9.3.0
+        with:
+          working-directory: plugins/${{ matrix.plugin }}
+      - name: go-test-race
+        run: make test PLUGINS="${{ matrix.plugin }}"
+      - name: conformance
+        run: make conformance PLUGINS="${{ matrix.plugin }}"
+      - name: build
+        run: make build PLUGINS="${{ matrix.plugin }}"
+
+  # One stable check name for branch protection, since the matrix job names
+  # change as plugins are added.
+  ci:
+    if: always()
+    needs:
+      - plugins
+      - check
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          PLUGINS_RESULT: ${{ needs.plugins.result }}
+          CHECK_RESULT: ${{ needs.check.result }}
+        run: |
+          echo "plugins=$PLUGINS_RESULT check=$CHECK_RESULT"
+          [[ "$PLUGINS_RESULT" == success && "$CHECK_RESULT" == success ]]

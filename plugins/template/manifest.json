@@ -1,0 +1,24 @@
+{
+  "name": "template",
+  "version": "0.0.0-dev",
+  "sdk_version": "v0.1.0",
+  "capabilities": [
+    {
+      "name": "chain.mempool",
+      "version": "v0"
+    }
+  ],
+  "host_services": [],
+  "permissions": {},
+  "config_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false
+  },
+  "platforms": [
+    "linux/amd64",
+    "linux/arm64",
+    "darwin/amd64",
+    "darwin/arm64"
+  ]
+}
