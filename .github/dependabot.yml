@@ -1,0 +1,15 @@
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+  # The dingo sdk is excluded: it moves only with a lockstep release, which
+  # bumps every plugin at once.
+  - package-ecosystem: "gomod"
+    directories:
+      - "/plugins/*"
+    schedule:
+      interval: "weekly"
+    ignore:
+      - dependency-name: "github.com/blinklabs-io/dingo/sdk"
