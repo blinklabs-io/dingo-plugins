@@ -33,17 +33,27 @@ modpath="$(go mod edit -json | jq -r .Module.Path)"
 replaced="$(go mod edit -json | jq -r '.Replace[]?.Old.Path | select(startswith("github.com/blinklabs-io/dingo"))')"
 [[ -z "$replaced" ]] || err "replaces $(echo "$replaced" | paste -sd, -)"
 
+# The go output is captured before it is filtered: in a pipeline, the
+# `|| true` that tolerates grep finding nothing would also hide a failed go
+# command, and an empty result would pass the check.
+
 # Every module in the build graph, so an indirect dependency on the node is
 # caught too.
-other="$(go list -m -f '{{.Path}}' all |
-	grep -E '^github\.com/blinklabs-io/dingo(/|$)' |
-	grep -v -x -F "$sdk_module" || true)"
-[[ -z "$other" ]] || err "depends on dingo modules other than the sdk: $(echo "$other" | paste -sd, -)"
+if modules="$(go list -m -f '{{.Path}}' all)"; then
+	other="$(grep -E '^github\.com/blinklabs-io/dingo(/|$)' <<<"$modules" |
+		grep -v -x -F "$sdk_module" || true)"
+	[[ -z "$other" ]] || err "depends on dingo modules other than the sdk: $(echo "$other" | paste -sd, -)"
+else
+	err "go list -m all failed; the module boundary is unchecked"
+fi
 
-imports="$(go list -deps -test -f '{{.ImportPath}}' ./... |
-	grep -E '^github\.com/blinklabs-io/dingo(/|$)' |
-	grep -v -E "^${sdk_module//./\\.}(/|$)" || true)"
-[[ -z "$imports" ]] || err "imports dingo packages outside the sdk: $(echo "$imports" | paste -sd, -)"
+if packages="$(go list -deps -test -f '{{.ImportPath}}' ./...)"; then
+	imports="$(grep -E '^github\.com/blinklabs-io/dingo(/|$)' <<<"$packages" |
+		grep -v -E "^${sdk_module//./\\.}(/|$)" || true)"
+	[[ -z "$imports" ]] || err "imports dingo packages outside the sdk: $(echo "$imports" | paste -sd, -)"
+else
+	err "go list -deps failed; the import boundary is unchecked"
+fi
 
 go mod tidy -diff >/dev/null || err "go.mod or go.sum is not tidy; run go mod tidy"
 
@@ -61,7 +71,10 @@ else
 		err "manifest.json platforms must be a non-empty list of os/arch"
 fi
 
-conformance="$(go test -list '^TestConformance' ./... | grep -c '^TestConformance' || true)"
-[[ "$conformance" -gt 0 ]] || err "has no TestConformance test"
+if tests="$(go test -list '^TestConformance' ./...)"; then
+	grep -q '^TestConformance' <<<"$tests" || err "has no TestConformance test"
+else
+	err "go test -list failed; conformance tests are unchecked"
+fi
 
 exit "$fail"

@@ -88,6 +88,19 @@ func TestConformance(t *testing.T) {
 		}
 	})
 
+	t.Run("Get returns a copy the caller cannot use to rewrite the pool", func(t *testing.T) {
+		m := mempool.New()
+		stored := []byte{0x01, 0x02}
+		if err := m.AddTx(ctx, chain.NewPayload(chain.TxView{Hash: hash}, stored)); err != nil {
+			t.Fatalf("AddTx: %v", err)
+		}
+		got, _ := m.Get(hexHash)
+		got[0] = 0xff
+		if again, _ := m.Get(hexHash); !bytes.Equal(again, []byte{0x01, 0x02}) {
+			t.Fatalf("Get after writing to an earlier result = %x; want 0102", again)
+		}
+	})
+
 	t.Run("RemoveTx removes by hexadecimal hash", func(t *testing.T) {
 		m := mempool.New()
 		if err := m.AddTx(ctx, chain.NewPayload(chain.TxView{Hash: hash}, raw)); err != nil {

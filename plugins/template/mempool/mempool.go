@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"sync"
 
 	"github.com/blinklabs-io/dingo/sdk/chain"
@@ -72,12 +73,13 @@ func (m *Mempool) RemoveTx(txHash string) {
 	delete(m.txs, txHash)
 }
 
-// Get returns the encoded transaction with the given hexadecimal hash.
+// Get returns a copy of the encoded transaction with the given hexadecimal
+// hash, so the caller may modify it without changing the pool.
 func (m *Mempool) Get(txHash string) ([]byte, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	raw, ok := m.txs[txHash]
-	return raw, ok
+	return slices.Clone(raw), ok
 }
 
 // Len returns the number of transactions held.
